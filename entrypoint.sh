@@ -18,6 +18,8 @@ done
 docker info >/dev/null 2>&1 || { tail -n 50 /var/log/dockerd.log >&2; echo "dockerd did not start" >&2; exit 1; }
 
 cd /home/runner
+# run.sh mounts the host's tool cache here; Docker creates it root-owned on first use.
+chown runner:runner /home/runner/_work/_tool
 # setpriv keeps root's HOME; --reset-env would drop ACTIONS_RUNNER_INPUT_JITCONFIG.
 export HOME=/home/runner USER=runner LOGNAME=runner
 exec setpriv --reuid=runner --regid=runner --init-groups "$@"

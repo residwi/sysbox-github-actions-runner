@@ -120,10 +120,14 @@ EOT
   # cloud resolver (169.254.x on OCI, AWS, GCP) for docker0, so RUN steps use the host's resolver instead.
   docker build --no-cache --network host --platform linux/amd64 -t ci-runner:local "$KIT"
 
-  step "runner user, loop, unit, journal, status command, OWNER, KIT_REF"
+  step "runner user, loop, unit, tool cache, journal, status command, OWNER, KIT_REF"
   id ci-runner >/dev/null 2>&1 || useradd --system --create-home --groups docker ci-runner
   install -m 755 -D "$KIT/run.sh" /opt/ci-runner/run.sh
   install -m 644 "$KIT/ci-runner@.service" /etc/systemd/system/
+  # Jobs write files here as root of their container: keep other host users out.
+  install -d -m 700 /var/lib/ci-runner/toolcache
+  install -m 755 "$KIT/toolcache-clean.sh" /opt/ci-runner/toolcache-clean.sh
+  install -m 644 "$KIT/ci-toolcache-clean.service" "$KIT/ci-toolcache-clean.timer" /etc/systemd/system/
   install -m 644 -D "$KIT/journald-ci-runner.conf" /etc/systemd/journald.conf.d/ci-runner.conf
   install -m 755 "$KIT/ci-runner-status" /usr/local/bin/ci-runner-status
   install -d -m 700 -o ci-runner /etc/ci-runner
@@ -134,6 +138,7 @@ EOT
   grep -q '^RUNNER_MEMORY=' /etc/ci-runner/env \
     || awk '/^MemTotal:/ {m = int($2 / 1024) - 2048; print "RUNNER_MEMORY=" (m < 1024 ? 1024 : m) "m"}' /proc/meminfo >>/etc/ci-runner/env
   systemctl daemon-reload
+  systemctl enable --now ci-toolcache-clean.timer
   systemctl restart systemd-journald
 }
 
@@ -163,6 +168,15 @@ verify() {
     getent hosts github.com
     docker run --rm hello-world | grep "Hello from Docker!" >/dev/null'
   log "PASS: image checks"
+
+  step "tool cache: mounted as run.sh does, writable by the runner user"
+  local cache=/var/lib/ci-runner/toolcache/.setup-verify
+  rm -rf "$cache"
+  docker run --rm --runtime=sysbox-runc --dns 1.1.1.1 --dns 8.8.8.8 -v "$cache:/home/runner/_work/_tool" ci-runner:local \
+    bash -c 'mkdir -p /home/runner/_work/_tool/go/0.0.0 && touch /home/runner/_work/_tool/go/0.0.0/x64.complete'
+  [ -f "$cache/go/0.0.0/x64.complete" ]
+  rm -rf "$cache"
+  log "PASS: tool cache"
 
   step "runner binary"
   docker run --rm --entrypoint setpriv ci-runner:local --reuid=runner --regid=runner --init-groups \

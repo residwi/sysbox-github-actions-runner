@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily CI runner tool cache cleanup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

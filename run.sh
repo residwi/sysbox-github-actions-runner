@@ -15,6 +15,8 @@ RUNNER_PIDS_LIMIT=${RUNNER_PIDS_LIMIT:-4096}
 RUNNER_COUNT=${RUNNER_COUNT:-1}
 export DNS_SERVERS="${DNS_SERVERS:-1.1.1.1 8.8.8.8}"
 NAME_PREFIX=ci-runner
+# setup-* toolchains persist here per repository; ci-toolcache-clean.timer removes versions left unused.
+TOOLCACHE=/var/lib/ci-runner/toolcache/$REPO
 
 if ! [[ $REPO =~ ^[A-Za-z0-9._-]+$ && $REPO != . && $REPO != .. && $OWNER =~ ^[A-Za-z0-9-]+$ ]]; then
   echo "usage: run.sh <repository name>; the name and OWNER (set in /etc/ci-runner/env) must be plain GitHub names" >&2
@@ -77,6 +79,7 @@ worker() {
     if ! docker run --rm --pull never --runtime=sysbox-runc --name "$NAME_PREFIX-$name" \
         --label "ci-runner.repo=$OWNER/$REPO" \
         --memory "$RUNNER_MEMORY" --pids-limit "$RUNNER_PIDS_LIMIT" "${dns[@]}" \
+        -v "$TOOLCACHE:/home/runner/_work/_tool" \
         -e ACTIONS_RUNNER_INPUT_JITCONFIG -e DNS_SERVERS "$IMAGE"; then
       echo "runner container exited non-zero; deleting runner $runner_id" >&2
       GH_TOKEN="$token" gh api -X DELETE "repos/$OWNER/$REPO/actions/runners/$runner_id" >/dev/null \

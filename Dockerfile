@@ -55,6 +55,7 @@ RUN set -eux; \
     tar -xzf runner.tgz; rm runner.tgz; \
     ./bin/installdependencies.sh; \
     rm -rf /var/lib/apt/lists/*; \
+    mkdir -p _work/_tool; \
     chown -R runner:runner /home/runner
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh

@@ -8,7 +8,7 @@ The image carries Go tools (`build-essential` for `go test -race`, `git`, `curl`
 
 ## Why
 
-- Each job runs in its own Sysbox container with its own Docker daemon, destroyed afterwards, so a job never touches the host's Docker socket or another job's state.
+- Each job runs in its own Sysbox container with its own Docker daemon, destroyed afterwards, so a job never touches the host's Docker socket or another job's state. The one exception is the repository's tool cache (see Tool cache).
 - The registration token never enters a job: the host loop uses it to mint a single-use JIT config, and only that config reaches the container.
 - The host firewall drops traffic from job containers to the cloud metadata address, the host and private ranges, so a job cannot reach instance credentials or the VM's network.
 - Only private repositories are served, because a public one would run fork pull requests on this VM.
@@ -81,6 +81,7 @@ Never give the `sysbox` label to a runner outside this container; only `run.sh` 
 ```bash
 sudo systemctl disable --now ci-runner@<repo>
 sudo rm -f /etc/ci-runner/<repo>.env
+sudo rm -rf /var/lib/ci-runner/toolcache/<repo>
 ```
 
 Then drop `<repo>` from the token's access. One idle runner stays registered until GitHub removes it (about a day), or delete it with `gh api -X DELETE repos/<owner>/<repo>/actions/runners/<id>` from your machine.
@@ -88,6 +89,17 @@ Then drop `<repo>` from the token's access. One idle runner stays registered unt
 ## Limits
 
 Each runner container gets `--memory "$RUNNER_MEMORY" --pids-limit 4096`. `setup.sh` writes `RUNNER_MEMORY` into `/etc/ci-runner/env` once: the VM's RAM minus 2 GiB for the host, so any one job may use nearly all of it and running jobs share it (without that line `run.sh` uses `6g`). It also adds an 8 GB `/swapfile` unless the VM has swap, so jobs that peak together slow down instead of being OOM-killed. Settings are plain `NAME=value` lines (mode 600, no quotes) in `/etc/ci-runner/env` (all instances) and `/etc/ci-runner/<repo>.env` (one, wins); `sudo systemctl restart ci-runner@<repo>` applies them: `RUNNER_MEMORY=8g`, `RUNNER_PIDS_LIMIT=8192`, `DNS_SERVERS=9.9.9.9 1.1.1.1`, `RUNNER_COUNT=3` (jobs of that repository run at once, each in its own container; 1 to 99). After resizing the VM, edit `RUNNER_MEMORY` by hand. The cap reserves nothing: when the jobs running at once need more than RAM plus swap, the kernel kills the largest process on the VM, so keep the total `RUNNER_COUNT` of all instances small for the VM. If `sudo ci-runner-status` shows several GB of swap used while jobs run, lower `RUNNER_COUNT` or add RAM.
+
+## Tool cache
+
+Toolchains that `setup-go`, `setup-node`, `setup-python`, `setup-java` and other actions built on `@actions/tool-cache` install persist between jobs: `run.sh` mounts `/var/lib/ci-runner/toolcache/<repo>` at the runner's tool directory (`/home/runner/_work/_tool`). The first job to use a version downloads it; later jobs of that repository find it at once. Actions that do not use the tool cache (for example `setup-dotnet`) still download every time. Dependencies (Go modules, npm, pip) stay in the action's `cache:` option, GitHub's cache, which removes entries unused for 7 days.
+
+`ci-toolcache-clean.timer` runs daily and removes each tool version no job has read in 14 days (`TOOLCACHE_TTL_DAYS=30` in `/etc/ci-runner/env` changes it). It goes by file access times, so keep the root filesystem on Ubuntu's default `relatime`, not `noatime`.
+
+Trade-offs:
+
+- Any job of the repository, from any branch or Dependabot pull request, can replace a cached toolchain, and later jobs of that repository, `main`'s included, run it until the version expires. GitHub's cache keeps branches apart; this one does not. Repositories never share a cache. To flush one: `sudo rm -rf /var/lib/ci-runner/toolcache/<repo>/*` when no job runs.
+- When jobs running at once all miss a new version, the tool-cache library deletes the folder before copying, so one job can lose the toolchain under another. Re-run the failed job.
 
 ## Maintenance
 
@@ -97,7 +109,7 @@ A kernel or Sysbox escape would expose the token and every served repository, so
 - Security updates install unattended. The VM reboots at 04:00 (VM time) only when an update requires it, and that cancels running jobs. After a kernel upgrade run `sudo bash /usr/local/src/ci-runner/setup.sh verify`.
 - To update the VM, see Versions.
 
-`bash test.sh` checks `run.sh`'s guards (public repository, bad name, Sysbox label, `RUNNER_COUNT`) with fake `gh` and `docker`; it needs neither Docker nor network, but bash 4.3 or newer (on macOS, `brew install bash`).
+`bash test.sh` checks `run.sh`'s guards (public repository, bad name, Sysbox label, `RUNNER_COUNT`, tool cache mount) with fake `gh` and `docker`, and `toolcache-clean.sh`'s expiry; it needs neither Docker nor network, but bash 4.3 or newer (on macOS, `brew install bash`).
 
 ## Versions
 

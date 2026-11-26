@@ -1,0 +1,14 @@
+[Unit]
+Description=Remove setup-* tool versions the CI runners have left unused
+
+[Service]
+Type=oneshot
+# TOOLCACHE_TTL_DAYS (default 14) can be set there.
+EnvironmentFile=-/etc/ci-runner/env
+ExecStart=/opt/ci-runner/toolcache-clean.sh
+# Jobs control the tree this root process deletes in: even if one beats the script's checks, nothing outside it is writable.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ci-runner/toolcache
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
