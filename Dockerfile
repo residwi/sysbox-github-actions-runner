@@ -1,7 +1,7 @@
 # Single-use GitHub Actions runner with its own Docker daemon, meant for `--runtime=sysbox-runc`.
 # Versions: actions/runner v2.338.2, cli/cli v2.103.3, Ubuntu 24.04 index digest; Docker is the latest from
 # Docker's apt repository at build time. Build for linux/amd64.
-FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 ARG RUNNER_VERSION=2.338.2
 ARG RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
